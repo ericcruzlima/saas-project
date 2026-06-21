@@ -1,0 +1,100 @@
+# =============================================================================
+# Deploy Infrastructure — Build & Push Docker Images
+# Triggered on new GitHub Release (created by semantic-release).
+# Builds all 5 service images + provisioner and pushes to Harbor.
+# =============================================================================
+
+name: Deploy Infrastructure — Docker Images
+
+on:
+  release:
+    types: [published]
+
+env:
+  REGISTRY: ${{ secrets.SAAS_HARBOR_REGISTRY }}
+  PROJECT: prod-public
+  TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  build-and-push:
+    name: Build & Push Images
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: template-app-db
+            context: infrastructure/postgres
+            dockerfile: infrastructure/postgres/Dockerfile
+          - name: template-app-iam
+            context: infrastructure/keycloak
+            dockerfile: infrastructure/keycloak/Dockerfile
+          - name: template-app-frontend
+            context: frontend
+            dockerfile: frontend/Dockerfile.prod
+          - name: template-app-backend
+            context: .
+            dockerfile: infrastructure/backend/Dockerfile.fixed
+          - name: template-app-orchestrator
+            context: infrastructure/orchestrator
+            dockerfile: infrastructure/orchestrator/Dockerfile.prod
+          - name: template-app-provisioner
+            context: infrastructure/terraform
+            dockerfile: infrastructure/terraform/Dockerfile
+
+    steps:
+      - name: Generate GitHub App Token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.SAAS_APP_ID }}
+          private-key: ${{ secrets.SAAS_APP_PRIVATE_KEY }}
+          owner: automining-br
+          repositories: template-saas,template-app-frontend,template-app-backend,template-app-orchestrator
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Guard — require initialized project
+        id: guard
+        run: |
+          if [[ ! -f .initialized ]]; then
+            echo "⏭️  Skipping: this is an uninitialized template repo."
+            echo "   Run init-project.sh to create a real project first."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Docker Buildx
+        if: steps.guard.outputs.skip != 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Harbor
+        if: steps.guard.outputs.skip != 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.SAAS_HARBOR_USERNAME }}
+          password: ${{ secrets.SAAS_HARBOR_PASSWORD }}
+
+      - name: Build and push
+        if: steps.guard.outputs.skip != 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.PROJECT }}/${{ matrix.name }}:${{ env.TAG }}
+            ${{ env.REGISTRY }}/${{ env.PROJECT }}/${{ matrix.name }}:latest
+          labels: |
+            com.automining.title=${{ matrix.name }}
+            com.automining.version=${{ env.TAG }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

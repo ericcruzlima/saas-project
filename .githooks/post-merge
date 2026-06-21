@@ -1,0 +1,12 @@
+#!/bin/bash
+# =============================================================================
+# Git post-merge hook — auto-sync submodules to latest remote main
+# =============================================================================
+# Runs after: git pull (merge strategy)
+# =============================================================================
+
+echo "🔄 Syncing submodules to latest remote main..."
+git submodule update --init --recursive --remote --quiet
+
+echo "📦 Submodule status:"
+git submodule status

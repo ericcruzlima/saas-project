@@ -1,0 +1,17 @@
+apiVersion: v2
+name: template-app
+description: Template Application — SaaS Stack
+type: application
+version: 1.0.86
+appVersion: "1.0.8"
+home: ""
+icon: ""
+maintainers:
+  - name: Template Team
+    email: ""
+keywords:
+  - app
+  - mining
+  - operations
+  - management
+dependencies: []

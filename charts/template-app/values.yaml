@@ -1,0 +1,251 @@
+# =============================================================================
+# TEMPLATE_APP Helm Chart - Valores Padrão
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Configurações Globais
+# -----------------------------------------------------------------------------
+global:
+  # Domínio principal (OBRIGATÓRIO)
+  domain: ""
+  # Email para Let's Encrypt
+  email: ""
+  # Registry das imagens
+  imageRegistry: ghcr.io/automining-br
+  # Pull policy
+  imagePullPolicy: Always
+  # Storage class (deixe vazio para usar o default)
+  storageClass: ""
+  # Issuer para certificados SSL
+  clusterIssuer: letsencrypt-prod
+  # Image Pull Secret para registries privados (GHCR)
+  imagePullSecrets:
+    - name: ghcr-secret
+# -----------------------------------------------------------------------------
+# Backend (Java/Spring Boot)
+# -----------------------------------------------------------------------------
+backend:
+  enabled: true
+  image:
+    repository: template-app-backend
+    tag: "1.0.12"
+  replicas: 1
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "250m"
+    limits:
+      memory: "2Gi"
+      cpu: "1000m"
+  env:
+    SPRING_PROFILES_ACTIVE: "prod"
+    JAVA_OPTS: "-Xms256m -Xmx1536m -XX:+UseG1GC"
+  service:
+    type: ClusterIP
+    port: 8080
+  ingress:
+    enabled: true
+    path: /api
+    pathType: Prefix
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-body-size: "1500m"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+      nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+  livenessProbe:
+    httpGet:
+      path: /api/actuator/health
+      port: 8080
+    initialDelaySeconds: 60
+    periodSeconds: 10
+  readinessProbe:
+    httpGet:
+      path: /api/actuator/health
+      port: 8080
+    initialDelaySeconds: 30
+    periodSeconds: 5
+# -----------------------------------------------------------------------------
+# Frontend (Angular/NGINX)
+# -----------------------------------------------------------------------------
+frontend:
+  enabled: true
+  image:
+    repository: template-app-frontend
+    tag: "1.0.18"
+  replicas: 1
+  resources:
+    requests:
+      memory: "64Mi"
+      cpu: "50m"
+    limits:
+      memory: "256Mi"
+      cpu: "200m"
+  service:
+    type: ClusterIP
+    port: 80
+  ingress:
+    enabled: true
+    path: /
+    pathType: Prefix
+# -----------------------------------------------------------------------------
+# Orchestrator (Camunda)
+# -----------------------------------------------------------------------------
+orchestrator:
+  enabled: true
+  image:
+    repository: template-app-orchestrator
+    tag: "1.0.6"
+  replicas: 1
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "250m"
+    limits:
+      memory: "1Gi"
+      cpu: "500m"
+  env:
+    SPRING_PROFILES_ACTIVE: "prod"
+    JAVA_OPTS: "-Xms256m -Xmx768m"
+  service:
+    type: ClusterIP
+    port: 8081
+  ingress:
+    enabled: true
+    path: /orchestrator
+    pathType: Prefix
+    # Probes are hardcoded in the template with optimized values for Camunda
+    # No need to configure here - they're designed for slow-starting Java apps
+# -----------------------------------------------------------------------------
+# Keycloak (Autenticação)
+# -----------------------------------------------------------------------------
+keycloak:
+  enabled: true
+  image:
+    repository: quay.io/keycloak/keycloak
+    tag: "23.0"
+  replicas: 1
+  # =============================================================================
+  # Credentials - Set these for reproducible installations
+  # If left empty, random values are generated on FIRST install only
+  # =============================================================================
+  # Admin user for master realm (used for Keycloak administration)
+  adminUser: admin
+  # Admin password (auto-generated if empty)
+  adminPassword: ""
+  # Client secret for Camunda-Keycloak integration (auto-generated if empty)
+  # IMPORTANT: Must match what Keycloak has configured
+  camundaClientSecret: ""
+  # Client secret for Backend-Keycloak integration (auto-generated if empty)
+  # Used by backend to access Keycloak Admin REST API
+  backendClientSecret: ""
+  # Default password for auto-created users like admin@automining.com.br
+  # Auto-generated if empty (recommended). Retrieve with: kubectl get secret <release>-secrets -o jsonpath='{.data.keycloak-default-user-password}' | base64 -d
+  defaultUserPassword: ""
+  # =============================================================================
+  # Realm Configuration - Auto-created on install
+  # The realm includes:
+  # - template-app-frontend client (public, for Angular app)
+  # - camunda-identity-service client (confidential, for Camunda)
+  # - groups client scope with group-membership mapper
+  # - admin@automining.com.br user with admin role
+  # - camunda-admin, template-app-users, template-app-viewers groups
+  # =============================================================================
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "250m"
+    limits:
+      memory: "1Gi"
+      cpu: "500m"
+  service:
+    type: ClusterIP
+    port: 8080
+  ingress:
+    enabled: true
+    path: /auth
+    pathType: Prefix
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"
+# -----------------------------------------------------------------------------
+# PostgreSQL (with PostGIS extension for geospatial data)
+# -----------------------------------------------------------------------------
+postgres:
+  enabled: true
+  image:
+    # Using PostGIS image for geometry/geography support (phases, polygons)
+    repository: postgis/postgis
+    tag: "15-3.4-alpine"
+  # Senha (gerada automaticamente se vazia)
+  password: ""
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "100m"
+    limits:
+      memory: "1Gi"
+      cpu: "500m"
+  service:
+    type: ClusterIP
+    port: 5432
+  persistence:
+    enabled: true
+    size: 20Gi
+    # accessMode: ReadWriteOnce
+  # Databases criados automaticamente
+  databases:
+    - name: template_app
+      user: template_app
+    - name: keycloak
+      user: keycloak
+    - name: camunda
+      user: camunda
+# -----------------------------------------------------------------------------
+# Ingress Geral
+# -----------------------------------------------------------------------------
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  tls:
+    enabled: true
+# -----------------------------------------------------------------------------
+# ArgoCD Integration (assumes ArgoCD is installed in argocd namespace)
+# -----------------------------------------------------------------------------
+argocd:
+  # Enable ArgoCD access via /argo path
+  enabled: true
+  # ArgoCD namespace (do not change unless you know what you're doing)
+  namespace: argocd
+  # ArgoCD Notifications (email)
+  notifications:
+    enabled: false
+    # Lista de emails que receberão notificações
+    recipients:
+      - jose.deyvson@automining.com.br
+      - javier.christian@automining.com.br
+      - bruno.henrique@automining.com.br
+    # Credenciais do email (Office 365)
+    email:
+      username: "" # Ex: noreply@automining.com.br
+      password: "" # App password do Office 365
+# -----------------------------------------------------------------------------
+# Service Account
+# -----------------------------------------------------------------------------
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+# -----------------------------------------------------------------------------
+# Pod Security
+# -----------------------------------------------------------------------------
+podSecurityContext:
+  fsGroup: 1000
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+# -----------------------------------------------------------------------------
+# Tolerations e Affinity
+# -----------------------------------------------------------------------------
+tolerations: []
+affinity: {}
+nodeSelector: {}

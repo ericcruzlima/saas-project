@@ -1,0 +1,81 @@
+{{- if .Values.postgres.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.fullname" . }}-postgres-init
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  init-databases.sql: |
+    -- =============================================================================
+    -- TEMPLATE_APP PostgreSQL Initialization Script
+    -- Plug and Play - All databases, users, and schemas created automatically
+    -- =============================================================================
+    
+    -- -----------------------------------------------------------------------------
+    -- Database TEMPLATE_APP (Backend)
+    -- -----------------------------------------------------------------------------
+    CREATE DATABASE template_app;
+    CREATE USER template_app WITH ENCRYPTED PASSWORD '{{ .Values.postgres.password | default "changeme" }}';
+    GRANT ALL PRIVILEGES ON DATABASE template_app TO template_app;
+    
+    -- -----------------------------------------------------------------------------
+    -- Database Keycloak (Authentication)
+    -- -----------------------------------------------------------------------------
+    CREATE DATABASE keycloak;
+    CREATE USER keycloak WITH ENCRYPTED PASSWORD '{{ .Values.postgres.password | default "changeme" }}';
+    GRANT ALL PRIVILEGES ON DATABASE keycloak TO keycloak;
+    
+    -- -----------------------------------------------------------------------------
+    -- Database Camunda (Orchestrator)
+    -- -----------------------------------------------------------------------------
+    CREATE DATABASE camunda;
+    CREATE USER camunda WITH ENCRYPTED PASSWORD '{{ .Values.postgres.password | default "changeme" }}';
+    GRANT ALL PRIVILEGES ON DATABASE camunda TO camunda;
+    
+    -- -----------------------------------------------------------------------------
+    -- Schema permissions for TEMPLATE_APP
+    -- -----------------------------------------------------------------------------
+    \c template_app
+    
+    -- Enable PostGIS extension for geospatial data (phases, polygons)
+    CREATE EXTENSION IF NOT EXISTS postgis;
+    CREATE EXTENSION IF NOT EXISTS postgis_topology;
+    
+    GRANT ALL ON SCHEMA public TO template_app;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO template_app;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO template_app;
+    
+    -- -----------------------------------------------------------------------------
+    -- Schema permissions for Keycloak
+    -- -----------------------------------------------------------------------------
+    \c keycloak
+    GRANT ALL ON SCHEMA public TO keycloak;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO keycloak;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO keycloak;
+    
+    -- -----------------------------------------------------------------------------
+    -- Schema and permissions for Camunda (uses 'process' schema)
+    -- This is critical for Camunda to work correctly
+    -- -----------------------------------------------------------------------------
+    \c camunda
+    
+    -- Create process schema for Camunda tables
+    CREATE SCHEMA IF NOT EXISTS process;
+    
+    -- Grant permissions on public schema
+    GRANT ALL ON SCHEMA public TO camunda;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO camunda;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO camunda;
+    
+    -- Grant permissions on process schema (where Camunda tables live)
+    GRANT ALL ON SCHEMA process TO camunda;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA process GRANT ALL ON TABLES TO camunda;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA process GRANT ALL ON SEQUENCES TO camunda;
+    
+    -- Set search_path so Camunda can find its tables
+    ALTER USER camunda SET search_path TO process, public;
+    
+    -- Log completion
+    \echo '=== TEMPLATE_APP PostgreSQL initialization completed successfully ==='
+{{- end }}

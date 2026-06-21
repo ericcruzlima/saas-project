@@ -1,0 +1,102 @@
+# =============================================================================
+# Publish Stack Terraform — OCI Artifact
+# Validates the Terraform module and publishes it as an OCI artifact to Harbor.
+# Triggered on new GitHub Release (created by semantic-release).
+# =============================================================================
+
+name: Publish Stack Terraform
+
+on:
+  release:
+    types: [published]
+
+env:
+  REGISTRY: ${{ secrets.SAAS_HARBOR_REGISTRY }}
+  PROJECT: prod-public
+  ARTIFACT_NAME: template-saas-stack
+  TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  validate-and-publish:
+    name: Validate & Publish OCI Artifact
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Guard — require initialized project
+        id: guard
+        run: |
+          if [[ ! -f .initialized ]]; then
+            echo "⏭️  Skipping: this is an uninitialized template repo."
+            echo "   Run init-project.sh to create a real project first."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Terraform
+        if: steps.guard.outputs.skip != 'true'
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.6"
+
+      - name: Terraform Init (validation only)
+        if: steps.guard.outputs.skip != 'true'
+        run: terraform init -backend=false
+
+      - name: Terraform Validate
+        if: steps.guard.outputs.skip != 'true'
+        run: terraform validate
+
+      - name: Install terraform-config-inspect
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          go install github.com/hashicorp/terraform-config-inspect@latest
+          echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
+
+      - name: Generate variables.json
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          terraform-config-inspect --json . | jq '.variables' > variables.json
+
+      - name: Package Terraform module
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          tar czf module.tar.gz \
+            versions.tf \
+            variables.tf \
+            main.tf \
+            .terraform.lock.hcl
+
+      - name: Install ORAS
+        if: steps.guard.outputs.skip != 'true'
+        uses: oras-project/setup-oras@v1
+        with:
+          version: "1.1.0"
+
+      - name: Login to Harbor
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          ORAS_USER: ${{ secrets.SAAS_HARBOR_USERNAME }}
+          ORAS_PASS: ${{ secrets.SAAS_HARBOR_PASSWORD }}
+        run: |
+          echo "${ORAS_PASS}" | oras login ${{ env.REGISTRY }} \
+            --username "${ORAS_USER}" \
+            --password-stdin
+
+      - name: Push OCI artifact
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          oras push ${{ env.REGISTRY }}/${{ env.PROJECT }}/${{ env.ARTIFACT_NAME }}:${{ env.TAG }} \
+            module.tar.gz:application/vnd.automining.terraform.module.v1+gzip \
+            variables.json:application/vnd.automining.terraform.variables.v1+json \
+            --annotation "com.automining.title=${{ env.ARTIFACT_NAME }}" \
+            --annotation "com.automining.version=${{ env.TAG }}" \
+            --annotation "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}"
+
+      - name: Tag as latest
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          oras tag ${{ env.REGISTRY }}/${{ env.PROJECT }}/${{ env.ARTIFACT_NAME }}:${{ env.TAG }} latest

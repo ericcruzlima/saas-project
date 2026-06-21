@@ -1,0 +1,107 @@
+{{- if .Values.keycloak.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "app.fullname" . }}-keycloak-init
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    # Run after Keycloak deployment
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 5
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak-init
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      restartPolicy: OnFailure
+      volumes:
+        - name: realm-config
+          configMap:
+            name: {{ include "app.fullname" . }}-keycloak-realm
+      initContainers:
+        # Wait for Keycloak to be ready
+        - name: wait-for-keycloak
+          image: curlimages/curl:latest
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Waiting for Keycloak to be ready..."
+              until curl -sf http://{{ include "app.fullname" . }}-keycloak:8080/auth/health/ready; do
+                echo "Keycloak not ready yet, waiting..."
+                sleep 10
+              done
+              echo "Keycloak is ready!"
+      containers:
+        - name: keycloak-init
+          image: "{{ .Values.keycloak.image.repository }}:{{ .Values.keycloak.image.tag }}"
+          volumeMounts:
+            - name: realm-config
+              mountPath: /config
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: "jdbc:postgresql://{{ include "app.postgres.host" . }}:5432/keycloak"
+            - name: KC_DB_USERNAME
+              value: "keycloak"
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "app.fullname" . }}-secrets
+                  key: postgres-password
+            - name: KEYCLOAK_ADMIN
+              value: {{ .Values.keycloak.adminUser | quote }}
+            - name: KEYCLOAK_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "app.fullname" . }}-secrets
+                  key: keycloak-admin-password
+            - name: DEFAULT_USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "app.fullname" . }}-secrets
+                  key: keycloak-default-user-password
+            - name: KC_SERVICE_HOST
+              value: "{{ include "app.fullname" . }}-keycloak"
+            - name: REALM_NAME
+              value: {{ .Values.keycloak.realm | default "template-app" | quote }}
+            - name: ADMIN_EMAIL
+              value: "admin@automining.com.br"
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -e
+              echo "=== Starting Keycloak Realm Import ==="
+              
+              # Import realm (skip if already exists)
+              /opt/keycloak/bin/kc.sh import --file=/config/app-realm.json --override=false || {
+                echo "Realm may already exist or import had non-critical errors."
+              }
+              
+              echo "=== Keycloak Realm Import Completed ==="
+              
+              echo "=== Setting admin user password from secret ==="
+              
+              # Authenticate kcadm.sh against the running Keycloak instance
+              /opt/keycloak/bin/kcadm.sh config credentials \
+                --server "http://${KC_SERVICE_HOST}:8080/auth" \
+                --realm master \
+                --user "${KEYCLOAK_ADMIN}" \
+                --password "${KEYCLOAK_ADMIN_PASSWORD}"
+              
+              # Set the admin user password (non-temporary — no forced change)
+              /opt/keycloak/bin/kcadm.sh set-password \
+                -r "${REALM_NAME}" \
+                --username "${ADMIN_EMAIL}" \
+                --new-password "${DEFAULT_USER_PASSWORD}"
+              
+              echo "=== Admin user password configured (temporary=false) ==="
+{{- end }}

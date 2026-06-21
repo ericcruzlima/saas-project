@@ -1,0 +1,68 @@
+-- =============================================================================
+-- TEMPLATE_APP PostgreSQL Initialization Script
+-- Creates all databases, users, extensions, and schemas automatically.
+--
+-- Passwords are injected at runtime via entrypoint.sh using envsubst.
+-- All service passwords default to POSTGRES_PASSWORD if not set individually.
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- Database: template_app (Backend — Spring Boot + Flyway + PostGIS)
+-- -----------------------------------------------------------------------------
+CREATE DATABASE template_app;
+CREATE USER template_app WITH ENCRYPTED PASSWORD '${APP_DB_PASSWORD}';
+GRANT ALL PRIVILEGES ON DATABASE template_app TO template_app;
+
+-- -----------------------------------------------------------------------------
+-- Database: keycloak (Authentication)
+-- -----------------------------------------------------------------------------
+CREATE DATABASE keycloak;
+CREATE USER keycloak WITH ENCRYPTED PASSWORD '${KEYCLOAK_DB_PASSWORD}';
+GRANT ALL PRIVILEGES ON DATABASE keycloak TO keycloak;
+
+-- -----------------------------------------------------------------------------
+-- Database: camunda (Orchestrator — Camunda BPM)
+-- -----------------------------------------------------------------------------
+CREATE DATABASE camunda;
+CREATE USER camunda WITH ENCRYPTED PASSWORD '${CAMUNDA_DB_PASSWORD}';
+GRANT ALL PRIVILEGES ON DATABASE camunda TO camunda;
+
+-- -----------------------------------------------------------------------------
+-- Schema permissions for TEMPLATE_APP + PostGIS extensions
+-- -----------------------------------------------------------------------------
+\c template_app
+
+CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS postgis_topology;
+
+GRANT ALL ON SCHEMA public TO template_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO template_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO template_app;
+
+-- -----------------------------------------------------------------------------
+-- Schema permissions for Keycloak
+-- -----------------------------------------------------------------------------
+\c keycloak
+
+GRANT ALL ON SCHEMA public TO keycloak;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO keycloak;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO keycloak;
+
+-- -----------------------------------------------------------------------------
+-- Schema and permissions for Camunda (uses 'process' schema)
+-- -----------------------------------------------------------------------------
+\c camunda
+
+CREATE SCHEMA IF NOT EXISTS process;
+
+GRANT ALL ON SCHEMA public TO camunda;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO camunda;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO camunda;
+
+GRANT ALL ON SCHEMA process TO camunda;
+ALTER DEFAULT PRIVILEGES IN SCHEMA process GRANT ALL ON TABLES TO camunda;
+ALTER DEFAULT PRIVILEGES IN SCHEMA process GRANT ALL ON SEQUENCES TO camunda;
+
+ALTER USER camunda SET search_path TO process, public;
+
+\echo '=== TEMPLATE_APP PostgreSQL initialization completed successfully ==='

@@ -1,0 +1,19 @@
+#!/bin/bash
+# =============================================================================
+# Git post-checkout hook — auto-sync submodules to latest remote main
+# =============================================================================
+# Runs after: git checkout, git pull, git clone
+# Ensures submodules always point to latest upstream commit.
+# =============================================================================
+
+# Only run on branch checkouts (flag=1), not file checkouts (flag=0)
+FLAG="$3"
+if [ "$FLAG" != "1" ]; then
+  exit 0
+fi
+
+echo "🔄 Syncing submodules to latest remote main..."
+git submodule update --init --recursive --remote --quiet
+
+echo "📦 Submodule status:"
+git submodule status

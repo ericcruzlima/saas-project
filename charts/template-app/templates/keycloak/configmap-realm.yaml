@@ -1,0 +1,396 @@
+{{- if .Values.keycloak.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.fullname" . }}-keycloak-realm
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  app-realm.json: |
+    {
+      "realm": "template-app",
+      "enabled": true,
+      "displayName": "TEMPLATE_APP",
+      "displayNameHtml": "<div class=\"kc-logo-text\"><span>TEMPLATE_APP</span></div>",
+      "loginTheme": "keycloak",
+      "accountTheme": "keycloak.v2",
+      "adminTheme": "keycloak.v2",
+      "emailTheme": "keycloak",
+      "sslRequired": "external",
+      "registrationAllowed": false,
+      "registrationEmailAsUsername": true,
+      "rememberMe": true,
+      "verifyEmail": false,
+      "loginWithEmailAllowed": true,
+      "duplicateEmailsAllowed": false,
+      "resetPasswordAllowed": true,
+      "editUsernameAllowed": false,
+      "bruteForceProtected": true,
+      "permanentLockout": false,
+      "maxFailureWaitSeconds": 900,
+      "minimumQuickLoginWaitSeconds": 60,
+      "waitIncrementSeconds": 60,
+      "quickLoginCheckMilliSeconds": 1000,
+      "maxDeltaTimeSeconds": 43200,
+      "failureFactor": 5,
+      "defaultSignatureAlgorithm": "RS256",
+      "accessTokenLifespan": 300,
+      "accessTokenLifespanForImplicitFlow": 900,
+      "ssoSessionIdleTimeout": 1800,
+      "ssoSessionMaxLifespan": 36000,
+      "offlineSessionIdleTimeout": 2592000,
+      "offlineSessionMaxLifespanEnabled": false,
+      "clientSessionIdleTimeout": 0,
+      "clientSessionMaxLifespan": 0,
+      "accessCodeLifespan": 60,
+      "accessCodeLifespanUserAction": 300,
+      "accessCodeLifespanLogin": 1800,
+      "actionTokenGeneratedByAdminLifespan": 43200,
+      "actionTokenGeneratedByUserLifespan": 300,
+      "roles": {
+        "realm": [
+          {
+            "name": "template-app-tasks",
+            "description": "Access to Tasks menu",
+            "composite": false
+          },
+          {
+            "name": "template-app-dashboard",
+            "description": "Access to Dashboard menu",
+            "composite": false
+          },
+          {
+            "name": "template-app-monthly-plan",
+            "description": "Access to Monthly Plan menu",
+            "composite": false
+          },
+          {
+            "name": "template-app-polygons",
+            "description": "Access to Polygons menu",
+            "composite": false
+          },
+          {
+            "name": "template-app-drilling",
+            "description": "Access to Drilling menu",
+            "composite": false
+          },
+          {
+            "name": "template-app-blasting",
+            "description": "Access to Blasting menu",
+            "composite": false
+          },
+          {
+            "name": "template-app-valuechain",
+            "description": "Access to Value Chain menu",
+            "composite": false
+          },
+          {
+            "name": "template-app-settings",
+            "description": "Access to Settings menu (Sites, BPMN, Email)",
+            "composite": false
+          },
+          {
+            "name": "admin",
+            "description": "Legacy admin role for Camunda compatibility",
+            "composite": false
+          }
+        ],
+        "client": {
+          "realm-management": [
+            {
+              "name": "view-users",
+              "description": "${role_view-users}",
+              "composite": true,
+              "composites": {
+                "client": {
+                  "realm-management": ["query-users", "query-groups"]
+                }
+              }
+            },
+            {
+              "name": "query-users",
+              "description": "${role_query-users}"
+            },
+            {
+              "name": "query-groups",
+              "description": "${role_query-groups}"
+            }
+          ]
+        }
+      },
+      "groups": [
+        {
+          "name": "camunda-admin",
+          "path": "/camunda-admin",
+          "realmRoles": ["admin"]
+        },
+        {
+          "name": "template-app-admins",
+          "path": "/template-app-admins",
+          "realmRoles": ["template-app-tasks", "template-app-dashboard", "template-app-monthly-plan", "template-app-polygons", "template-app-drilling", "template-app-blasting", "template-app-valuechain", "template-app-settings", "admin"]
+        },
+        {
+          "name": "template-app-planners",
+          "path": "/template-app-planners",
+          "realmRoles": ["template-app-tasks", "template-app-dashboard", "template-app-monthly-plan", "template-app-polygons", "template-app-valuechain"]
+        },
+        {
+          "name": "template-app-operators",
+          "path": "/template-app-operators",
+          "realmRoles": ["template-app-tasks", "template-app-dashboard", "template-app-drilling", "template-app-blasting"]
+        },
+        {
+          "name": "template-app-viewers",
+          "path": "/template-app-viewers",
+          "realmRoles": ["template-app-dashboard"]
+        }
+      ],
+      "defaultGroups": [
+        "/template-app-users"
+      ],
+      "clientScopes": [
+        {
+          "name": "groups",
+          "description": "OpenID Connect scope for groups claim",
+          "protocol": "openid-connect",
+          "attributes": {
+            "include.in.token.scope": "true",
+            "display.on.consent.screen": "true",
+            "consent.screen.text": "Group membership"
+          },
+          "protocolMappers": [
+            {
+              "name": "group-membership",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "groups",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        }
+      ],
+      "defaultDefaultClientScopes": [
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr",
+        "groups"
+      ],
+      "clients": [
+        {
+          "clientId": "template-app-frontend",
+          "name": "TEMPLATE_APP Frontend Application",
+          "description": "Angular frontend application for TEMPLATE_APP",
+          "enabled": true,
+          "publicClient": true,
+          "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": true,
+          "serviceAccountsEnabled": false,
+          "authorizationServicesEnabled": false,
+          "rootUrl": "https://{{ .Values.global.domain }}",
+          "baseUrl": "/",
+          "redirectUris": [
+            "https://{{ .Values.global.domain }}/*",
+            "http://localhost:4200/*"
+          ],
+          "webOrigins": [
+            "https://{{ .Values.global.domain }}",
+            "http://localhost:4200"
+          ],
+          "protocol": "openid-connect",
+          "attributes": {
+            "pkce.code.challenge.method": "S256",
+            "post.logout.redirect.uris": "https://{{ .Values.global.domain }}/*##http://localhost:4200/*"
+          },
+          "defaultClientScopes": [
+            "profile",
+            "email",
+            "roles",
+            "web-origins",
+            "groups"
+          ],
+          "optionalClientScopes": [
+            "address",
+            "phone",
+            "offline_access"
+          ]
+        },
+        {
+          "clientId": "camunda-identity-service",
+          "name": "Camunda Identity Service",
+          "description": "Service account for Camunda to access Keycloak users and groups, and SSO for Camunda Webapp",
+          "enabled": true,
+          "publicClient": false,
+          "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": true,
+          "serviceAccountsEnabled": true,
+          "authorizationServicesEnabled": false,
+          "rootUrl": "https://{{ .Values.global.domain }}",
+          "baseUrl": "/camunda",
+          "redirectUris": [
+            "https://{{ .Values.global.domain }}/*",
+            "http://{{ .Values.global.domain }}/*",
+            "http://localhost:8081/*"
+          ],
+          "webOrigins": [
+            "https://{{ .Values.global.domain }}",
+            "http://localhost:8081"
+          ],
+          "secret": "{{ .Values.keycloak.camundaClientSecret | default (randAlphaNum 32) }}",
+          "protocol": "openid-connect",
+          "attributes": {
+            "backchannel.logout.session.required": "true",
+            "backchannel.logout.revoke.offline.tokens": "false",
+            "post.logout.redirect.uris": "https://{{ .Values.global.domain }}/*"
+          },
+          "protocolMappers": [
+            {
+              "name": "oidc-group-membership-mapper",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "true",
+                "introspection.token.claim": "true",
+                "userinfo.token.claim": "true",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "groups"
+              }
+            }
+          ],
+          "defaultClientScopes": [
+            "profile",
+            "email",
+            "roles",
+            "web-origins",
+            "groups"
+          ],
+          "optionalClientScopes": [
+            "address",
+            "phone",
+            "offline_access"
+          ]
+        },
+        {
+          "clientId": "template-app-backend",
+          "name": "TEMPLATE_APP Backend Service",
+          "description": "Backend service for TEMPLATE_APP with admin API access to manage users",
+          "enabled": true,
+          "publicClient": false,
+          "standardFlowEnabled": false,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": true,
+          "serviceAccountsEnabled": true,
+          "authorizationServicesEnabled": false,
+          "secret": "{{ .Values.keycloak.backendClientSecret | default (randAlphaNum 32) }}",
+          "protocol": "openid-connect",
+          "fullScopeAllowed": true,
+          "defaultClientScopes": [
+            "profile",
+            "email",
+            "roles",
+            "web-origins"
+          ],
+          "optionalClientScopes": [
+            "address",
+            "phone",
+            "offline_access"
+          ]
+        }
+      ],
+      "users": [
+        {
+          "username": "admin@automining.com.br",
+          "email": "admin@automining.com.br",
+          "emailVerified": true,
+          "enabled": true,
+          "firstName": "Admin",
+          "lastName": "TEMPLATE_APP",
+          "realmRoles": [
+            "admin",
+            "template-app-tasks",
+            "template-app-dashboard",
+            "template-app-monthly-plan",
+            "template-app-polygons",
+            "template-app-drilling",
+            "template-app-blasting",
+            "template-app-valuechain",
+            "template-app-settings"
+          ],
+          "groups": [
+            "/camunda-admin",
+            "/template-app-admins"
+          ]
+        },
+        {
+          "username": "service-account-camunda-identity-service",
+          "enabled": true,
+          "serviceAccountClientId": "camunda-identity-service",
+          "clientRoles": {
+            "realm-management": [
+              "view-users",
+              "query-users",
+              "query-groups"
+            ]
+          }
+        },
+        {
+          "username": "service-account-template-app-backend",
+          "enabled": true,
+          "serviceAccountClientId": "template-app-backend",
+          "clientRoles": {
+            "realm-management": [
+              "view-users",
+              "query-users",
+              "query-groups"
+            ]
+          }
+        }
+      ],
+      "components": {
+        "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy": [
+          {
+            "name": "Allowed Protocol Mapper Types",
+            "providerId": "allowed-protocol-mappers",
+            "subType": "anonymous",
+            "subComponents": {},
+            "config": {
+              "allowed-protocol-mapper-types": [
+                "oidc-usermodel-attribute-mapper",
+                "oidc-usermodel-property-mapper",
+                "oidc-address-mapper",
+                "saml-role-list-mapper",
+                "oidc-full-name-mapper",
+                "saml-user-attribute-idp-mapper",
+                "saml-user-property-idp-mapper",
+                "oidc-sha256-pairwise-sub-mapper"
+              ]
+            }
+          }
+        ]
+      },
+      "smtpServer": {},
+      "internationalizationEnabled": true,
+      "supportedLocales": [
+        "en",
+        "pt-BR"
+      ],
+      "defaultLocale": "pt-BR",
+      "browserFlow": "browser",
+      "registrationFlow": "registration",
+      "directGrantFlow": "direct grant",
+      "resetCredentialsFlow": "reset credentials",
+      "clientAuthenticationFlow": "clients",
+      "dockerAuthenticationFlow": "docker auth"
+    }
+{{- end }}

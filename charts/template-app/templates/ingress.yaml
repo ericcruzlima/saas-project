@@ -1,0 +1,113 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "app.fullname" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    {{- if .Values.ingress.tls.enabled }}
+    cert-manager.io/cluster-issuer: {{ .Values.global.clusterIssuer }}
+    {{- end }}
+    nginx.ingress.kubernetes.io/proxy-body-size: "1500m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"
+    nginx.ingress.kubernetes.io/proxy-buffers-number: "4"
+    nginx.ingress.kubernetes.io/large-client-header-buffers: "4 128k"
+    # Force HTTPS in X-Forwarded-Proto for OAuth2 redirects
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header X-Forwarded-Port 443;
+    # Redirect /auth to /auth/ to avoid Keycloak :80 redirect issue
+    nginx.ingress.kubernetes.io/server-snippet: |
+      location = /auth {
+          return 301 /auth/;
+      }
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ include "app.domain" . }}
+      secretName: {{ include "app.fullname" . }}-tls
+  {{- end }}
+  rules:
+    - host: {{ include "app.domain" . }}
+      http:
+        paths:
+          {{- if .Values.argocd.enabled }}
+          # ArgoCD - must come before frontend (/) to match /argo first
+          - path: /argo
+            pathType: Prefix
+            backend:
+              service:
+                name: argocd-server-external
+                port:
+                  number: 80
+          {{- end }}
+          {{- if .Values.backend.enabled }}
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "app.fullname" . }}-backend
+                port:
+                  number: {{ .Values.backend.service.port }}
+          {{- end }}
+          {{- if .Values.orchestrator.enabled }}
+          # Camunda Cockpit/Tasklist/Admin (no rewrite needed - app serves at /camunda)
+          - path: /camunda
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "app.fullname" . }}-orchestrator
+                port:
+                  number: {{ .Values.orchestrator.service.port }}
+          # Camunda Engine REST API (for frontend task queries)
+          - path: /engine-rest
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "app.fullname" . }}-orchestrator
+                port:
+                  number: {{ .Values.orchestrator.service.port }}
+          # OAuth2 login flow for Camunda (redirects to Keycloak)
+          - path: /oauth2
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "app.fullname" . }}-orchestrator
+                port:
+                  number: {{ .Values.orchestrator.service.port }}
+          # Login endpoint for Spring Security
+          - path: /login
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "app.fullname" . }}-orchestrator
+                port:
+                  number: {{ .Values.orchestrator.service.port }}
+          {{- end }}
+          {{- if .Values.keycloak.enabled }}
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "app.fullname" . }}-keycloak
+                port:
+                  number: {{ .Values.keycloak.service.port }}
+          {{- end }}
+          {{- if .Values.frontend.enabled }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "app.fullname" . }}-frontend
+                port:
+                  number: {{ .Values.frontend.service.port }}
+          {{- end }}
+{{- end }}

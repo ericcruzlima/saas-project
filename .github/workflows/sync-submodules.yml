@@ -1,0 +1,61 @@
+# =============================================================================
+# Sync Submodules — Auto-bump to latest upstream main
+# Runs on schedule (daily) and can be triggered manually.
+# If submodules have newer commits, creates a commit + push to trigger CI chain.
+# =============================================================================
+
+name: Sync Submodules
+
+on:
+  schedule:
+    # Every day at 06:00 UTC (03:00 BRT)
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    name: Bump Submodules
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate GitHub App Token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.SAAS_APP_ID }}
+          private-key: ${{ secrets.SAAS_APP_PRIVATE_KEY }}
+          owner: automining-br
+          repositories: template-saas,template-app-frontend,template-app-backend,template-app-orchestrator
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Update submodules to latest
+        run: git submodule update --init --recursive --remote
+
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "✅ All submodules already at latest."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "📦 Submodule updates detected:"
+            git diff --name-only
+          fi
+
+      - name: Commit and push
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix(deps): bump submodules to latest upstream main"
+          git push

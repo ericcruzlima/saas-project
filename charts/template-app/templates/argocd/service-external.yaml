@@ -1,0 +1,18 @@
+{{- if .Values.argocd.enabled }}
+# ExternalName service to route to ArgoCD in argocd namespace
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-server-external
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: argocd-proxy
+spec:
+  type: ExternalName
+  externalName: argocd-server.argocd.svc.cluster.local
+  ports:
+    - port: 80
+      targetPort: 80
+      protocol: TCP
+{{- end }}

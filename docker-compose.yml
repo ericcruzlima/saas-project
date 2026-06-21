@@ -1,0 +1,267 @@
+# =============================================================================
+# TEMPLATE_APP Stack — Local Development Docker Compose
+#
+# NOT a production artifact. For local development and testing only.
+# Uses Traefik labels for routing — no host port bindings on services.
+#
+# Usage:
+#   cp .env.example .env
+#   .vscode/scripts/dev_start.sh
+#   Open: https://dev.localhost
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # PostgreSQL + PostGIS
+  # ---------------------------------------------------------------------------
+  postgres:
+    build:
+      context: ./infrastructure/postgres
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Keycloak IAM
+  # ---------------------------------------------------------------------------
+  keycloak:
+    build:
+      context: ./infrastructure/keycloak
+    command:
+      - start-dev
+      - --hostname=https://dev.localhost/auth
+      - --hostname-admin-url=https://dev.localhost/auth
+      - --hostname-strict=false
+      - --http-relative-path=/auth
+      - --http-enabled=true
+      - --health-enabled=true
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN_USER}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_HEALTH_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+      - public_gateway
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.template-app-keycloak.rule: "Host(`dev.localhost`) && PathPrefix(`/auth`)"
+      traefik.http.routers.template-app-keycloak.entrypoints: "websecure"
+      traefik.http.routers.template-app-keycloak.tls: "true"
+      traefik.http.services.template-app-keycloak.loadbalancer.server.port: "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/auth/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Backend (Spring Boot)
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    command:
+      - java
+      - -Dspring.profiles.active=prod
+      - -Djava.security.egd=file:/dev/./urandom
+      - -Xms256m
+      - -Xmx1536m
+      - -XX:+UseG1GC
+      - -jar
+      - app.jar
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/template_app
+      SPRING_DATASOURCE_USERNAME: template_app
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      KEYCLOAK_AUTH_SERVER_URL: https://dev.localhost/auth
+      KEYCLOAK_ISSUER_URI: https://dev.localhost/auth/realms/template-app
+      KEYCLOAK_JWK_URI: https://dev.localhost/auth/realms/template-app/protocol/openid-connect/certs
+      CAMUNDA_API_URL: http://orchestrator:8081/engine-rest
+      ORCHESTRATOR_API_URL: http://orchestrator:8081
+      ORCHESTRATOR_BASE_URL: http://orchestrator:8081
+      APP_CORS_ALLOWED_ORIGINS: https://dev.localhost,http://localhost:4200
+      KEYCLOAK_URL: https://dev.localhost/auth
+      KEYCLOAK_REALM: template-app
+      KEYCLOAK_ADMIN_CLIENT_ID: template-app-backend
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_BACKEND_CLIENT_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    networks:
+      - internal
+      - public_gateway
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.template-app-backend.rule: "Host(`dev.localhost`) && PathPrefix(`/api`)"
+      traefik.http.routers.template-app-backend.entrypoints: "websecure"
+      traefik.http.routers.template-app-backend.tls: "true"
+      traefik.http.services.template-app-backend.loadbalancer.server.port: "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/api/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Frontend (Angular + NGINX)
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    environment:
+      KEYCLOAK_URL: https://dev.localhost/auth
+      KEYCLOAK_REALM: template-app
+      KEYCLOAK_CLIENT_ID: template-app-frontend
+      BACKEND_URL: /api
+      ORCHESTRATOR_URL: /orchestrator/api
+    networks:
+      - internal
+      - public_gateway
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.template-app-frontend.rule: "Host(`dev.localhost`)"
+      traefik.http.routers.template-app-frontend.priority: "1"
+      traefik.http.routers.template-app-frontend.entrypoints: "websecure"
+      traefik.http.routers.template-app-frontend.tls: "true"
+      traefik.http.services.template-app-frontend.loadbalancer.server.port: "80"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:80/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Orchestrator (Camunda BPM)
+  # Uses SPRING_PROFILES_ACTIVE=prod → context-path: /
+  # Traefik strips /orchestrator/api prefix (see development-journal.md)
+  # ---------------------------------------------------------------------------
+  orchestrator:
+    build:
+      context: ./infrastructure/orchestrator
+      dockerfile: Dockerfile.prod
+    command:
+      - java
+      - -Dspring.profiles.active=prod
+      - -Djava.security.egd=file:/dev/./urandom
+      - -Xms256m
+      - -Xmx768m
+      - -jar
+      - app.jar
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SERVER_TOMCAT_REMOTEIP_REMOTE_IP_HEADER: X-Forwarded-For
+      SERVER_TOMCAT_REMOTEIP_PROTOCOL_HEADER: X-Forwarded-Proto
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/camunda?currentSchema=process
+      SPRING_DATASOURCE_USERNAME: camunda
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      CAMUNDA_BPM_DATABASE_SCHEMA_NAME: process
+      CAMUNDA_BPM_DATABASE_TABLE_PREFIX: "process."
+      CAMUNDA_BPM_DATABASE_SCHEMA_UPDATE: "true"
+      SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA: process
+      KEYCLOAK_URL: https://dev.localhost/auth
+      KEYCLOAK_REALM: template-app
+      KEYCLOAK_CLIENT_ID: camunda-identity-service
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CAMUNDA_CLIENT_SECRET}
+      KEYCLOAK_ADMIN_URL: https://dev.localhost/auth
+      SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_KEYCLOAK_REDIRECT_URI: https://dev.localhost/login/oauth2/code/keycloak
+      LOGGING_LEVEL_ORG_CAMUNDA_BPM_EXTENSION_KEYCLOAK: DEBUG
+      SPRING_MAIN_ALLOW_BEAN_DEFINITION_OVERRIDING: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    networks:
+      - internal
+      - public_gateway
+    labels:
+      traefik.enable: "true"
+      # Router 1: /orchestrator/api/* → strip prefix → /
+      traefik.http.routers.template-app-orchestrator-api.rule: "Host(`dev.localhost`) && PathPrefix(`/orchestrator/api`)"
+      traefik.http.routers.template-app-orchestrator-api.entrypoints: "websecure"
+      traefik.http.routers.template-app-orchestrator-api.tls: "true"
+      traefik.http.middlewares.template-app-orch-strip.stripprefix.prefixes: "/orchestrator/api"
+      traefik.http.routers.template-app-orchestrator-api.middlewares: "template-app-orch-strip"
+      traefik.http.services.template-app-orchestrator.loadbalancer.server.port: "8081"
+      # Router 2: /camunda, /engine-rest, /login, /oauth2 (direct Camunda paths)
+      traefik.http.routers.template-app-orchestrator-direct.rule: "Host(`dev.localhost`) && (PathPrefix(`/camunda`) || PathPrefix(`/engine-rest`) || PathPrefix(`/login`) || PathPrefix(`/oauth2`))"
+      traefik.http.routers.template-app-orchestrator-direct.entrypoints: "websecure"
+      traefik.http.routers.template-app-orchestrator-direct.tls: "true"
+      traefik.http.routers.template-app-orchestrator-direct.service: "template-app-orchestrator"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/actuator/health/liveness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 15
+      start_period: 120s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Keycloak Provisioner (One-Shot)
+  # ---------------------------------------------------------------------------
+  provisioner:
+    build:
+      context: ./infrastructure/terraform
+    environment:
+      KEYCLOAK_URL: http://keycloak:8080/auth
+      TF_VAR_keycloak_url: http://keycloak:8080
+      TF_VAR_keycloak_admin_user: ${KEYCLOAK_ADMIN_USER}
+      TF_VAR_keycloak_admin_password: ${KEYCLOAK_ADMIN_PASSWORD}
+      TF_VAR_domain: dev.localhost
+      TF_VAR_realm_name: template-app
+      TF_VAR_camunda_client_secret: ${KEYCLOAK_CAMUNDA_CLIENT_SECRET}
+      TF_VAR_backend_client_secret: ${KEYCLOAK_BACKEND_CLIENT_SECRET}
+      TF_VAR_admin_password: ${KEYCLOAK_DEFAULT_USER_PASSWORD:-}
+      TF_VAR_enable_default_group: "true"
+      TF_VAR_tls_insecure_skip_verify: "true"
+      TF_VAR_ms_tenant_id: ""
+      TF_VAR_ms_client_id: ""
+      TF_VAR_ms_client_secret: ""
+    volumes:
+      - terraform_state:/workspace/terraform.tfstate.d
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    networks:
+      - internal
+    restart: "no"
+
+volumes:
+  postgres_data:
+  terraform_state:
+
+networks:
+  internal:
+    driver: bridge
+  public_gateway:
+    external: true

@@ -1,0 +1,72 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "TEMPLATE-APP: Start Dev Environment",
+      "type": "shell",
+      "command": "bash .vscode/scripts/dev_start.sh",
+      "group": "build",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "TEMPLATE-APP: Stop Dev Environment",
+      "type": "shell",
+      "command": "bash .vscode/scripts/dev_stop.sh",
+      "group": "build",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "TEMPLATE-APP: Stop All (including Traefik)",
+      "type": "shell",
+      "command": "bash .vscode/scripts/dev_stop.sh --all",
+      "group": "build",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "TEMPLATE-APP: View Logs",
+      "type": "shell",
+      "command": "docker compose logs -f",
+      "group": "test",
+      "isBackground": true,
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "TEMPLATE-APP: Terraform Validate",
+      "type": "shell",
+      "command": "terraform init -backend=false && terraform validate",
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "TEMPLATE-APP: Sync Submodules (latest)",
+      "type": "shell",
+      "command": "git submodule update --init --recursive --remote && echo '\n=== Submodule Status ===' && git submodule status && echo '\n=== Changed submodule pointers ===' && git diff --name-only --diff-filter=M -- backend frontend infrastructure/orchestrator",
+      "group": "build",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

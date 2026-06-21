@@ -1,0 +1,9 @@
+[submodule "frontend"]
+	path = frontend
+        url = https://github.com/automining-br/template-app-frontend
+[submodule "backend"]
+        path = backend
+        url = https://github.com/automining-br/template-app-backend
+[submodule "infrastructure/orchestrator"]
+        path = infrastructure/orchestrator
+        url = https://github.com/automining-br/template-app-orchestrator

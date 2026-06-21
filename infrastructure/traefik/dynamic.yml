@@ -1,0 +1,14 @@
+# =============================================================================
+# Traefik Dynamic Configuration — Local Development TLS
+# Uses default self-signed certificate for dev.localhost
+# =============================================================================
+
+tls:
+  stores:
+    default:
+      defaultGeneratedCert:
+        resolver: {}
+        domain:
+          main: "dev.localhost"
+          sans:
+            - "*.dev.localhost"

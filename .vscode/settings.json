@@ -1,0 +1,41 @@
+{
+    "VsCodeTaskButtons.showCounter": false,
+    "VsCodeTaskButtons.tasks": [
+        {
+            "label": "$(play) Start Dev",
+            "task": "TEMPLATE-APP: Start Dev Environment",
+            "tooltip": "Start the full TEMPLATE-APP stack (Postgres, Keycloak, Backend, Frontend, Orchestrator, Provisioner)",
+            "color": "terminal.ansiGreen"
+        },
+        {
+            "label": "$(stop-circle) Stop",
+            "task": "TEMPLATE-APP: Stop Dev Environment",
+            "tooltip": "Stop all TEMPLATE-APP stack containers",
+            "color": "error"
+        },
+        {
+            "label": "$(close-all) Stop All",
+            "task": "TEMPLATE-APP: Stop All (including Traefik)",
+            "tooltip": "Stop TEMPLATE-APP stack + Traefik gateway",
+            "color": "error"
+        },
+        {
+            "label": "$(output) Logs",
+            "task": "TEMPLATE-APP: View Logs",
+            "tooltip": "Tail docker compose logs (all containers)",
+            "color": "terminal.ansiCyan"
+        },
+        {
+            "label": "$(check-all) TF Validate",
+            "task": "TEMPLATE-APP: Terraform Validate",
+            "tooltip": "Run terraform init + validate on the stack module",
+            "color": "warning"
+        },
+        {
+            "label": "$(sync) Sync Subs",
+            "task": "TEMPLATE-APP: Sync Submodules (latest)",
+            "tooltip": "Pull latest main from all submodules (backend, frontend, orchestrator)",
+            "color": "terminal.ansiMagenta"
+        }
+    ]
+}

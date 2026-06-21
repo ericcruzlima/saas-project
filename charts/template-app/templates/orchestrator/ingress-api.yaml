@@ -1,0 +1,46 @@
+{{- if and .Values.ingress.enabled .Values.orchestrator.enabled }}
+# Separate ingress for /orchestrator/api with path rewriting
+# This allows the frontend to call /orchestrator/api/* which gets rewritten to /*
+# The orchestrator in prod has context-path: / so /orchestrator/api/health -> /health
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "app.fullname" . }}-orchestrator-api
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    {{- if .Values.ingress.tls.enabled }}
+    cert-manager.io/cluster-issuer: {{ .Values.global.clusterIssuer }}
+    {{- end }}
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    # Rewrite /orchestrator/api/(.*)$ to /$1
+    nginx.ingress.kubernetes.io/rewrite-target: /$1
+    # Force HTTPS headers
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header X-Forwarded-Port 443;
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ include "app.domain" . }}
+      secretName: {{ include "app.fullname" . }}-tls
+  {{- end }}
+  rules:
+    - host: {{ include "app.domain" . }}
+      http:
+        paths:
+          # Orchestrator API with path rewrite
+          # /orchestrator/api/health -> /health
+          # /orchestrator/api/process/start/xxx -> /process/start/xxx
+          - path: /orchestrator/api/(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: {{ include "app.fullname" . }}-orchestrator
+                port:
+                  number: {{ .Values.orchestrator.service.port }}
+{{- end }}
